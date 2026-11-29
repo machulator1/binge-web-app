@@ -59,6 +59,20 @@ export async function GET(req: Request) {
         .select("modality")
         .limit(500);
 
+      const { data: userIdRows } = await svc
+        .from("saved_items")
+        .select("user_id")
+        .limit(500);
+
+      const perUser = new Map<string, number>();
+      for (const r of userIdRows ?? []) {
+        const uid = (r as { user_id?: string | null }).user_id;
+        if (uid) perUser.set(uid, (perUser.get(uid) ?? 0) + 1);
+      }
+      const savedItemsByUser = Array.from(perUser.entries())
+        .map(([userId, count]) => ({ userId, count }))
+        .sort((a, b) => b.count - a.count);
+
       const modalities = Array.from(
         new Set(
           (modalityRows ?? [])
@@ -73,6 +87,7 @@ export async function GET(req: Request) {
         profilesTotal: profilesCount ?? null,
         sharesTotal: sharesCount ?? null,
         modalitiesSeen: modalities,
+        savedItemsByUser,
         error: savedItemsError?.message ?? null,
       };
     } catch (error) {
