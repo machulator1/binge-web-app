@@ -67,25 +67,12 @@ export async function GET(req: Request) {
         ),
       );
 
-      const { data: usersData, error: usersError } =
-        await svc.auth.admin.listUsers({ perPage: 50 });
-      const users = usersError
-        ? []
-        : (usersData?.users ?? []).map((u) => ({
-            id: u.id,
-            email: u.email ?? null,
-            createdAt: u.created_at ?? null,
-            lastSignInAt: u.last_sign_in_at ?? null,
-          }));
-
       out.server = {
         reachable: !savedItemsError,
         savedItemsTotal: savedItemsCount ?? null,
         profilesTotal: profilesCount ?? null,
         sharesTotal: sharesCount ?? null,
         modalitiesSeen: modalities,
-        users,
-        usersError: usersError?.message ?? null,
         error: savedItemsError?.message ?? null,
       };
     } catch (error) {
