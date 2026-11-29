@@ -68,7 +68,7 @@ export async function GET(req: Request) {
     const rows = (data ?? []) as ShareRow[];
     const fromIds = Array.from(new Set(rows.map((r) => r.from_user_id).filter(Boolean)));
 
-    let profilesById = new Map<string, string>();
+    const profilesById = new Map<string, string>();
     if (fromIds.length) {
       const { data: profiles } = await supabase
         .from("profiles")

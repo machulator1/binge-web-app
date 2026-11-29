@@ -436,90 +436,6 @@ function Row({
   );
 }
 
-const INITIAL_ITEMS: QueueItem[] = [
-  {
-    id: "q1",
-    title: "A practical guide to making time for deep work",
-    url: "https://example.com/deep-work-guide",
-    modality: "article",
-    durationMinutes: 12,
-    source: "Farnam Street",
-    savedBy: "Me",
-    status: "saved",
-    dateSaved: "2026-02-12",
-    notes: "Try the 2-hour focus block idea.",
-  },
-  {
-    id: "q2",
-    title: "The surprisingly efficient way to learn anything",
-    url: "https://example.com/learn-anything",
-    modality: "video",
-    durationMinutes: 9,
-    source: "YouTube",
-    savedBy: "Ava",
-    status: "saved",
-    dateSaved: "2026-01-28",
-  },
-  {
-    id: "q3",
-    title: "Designing mobile-first interfaces: patterns that scale",
-    url: "https://example.com/mobile-first-patterns",
-    modality: "article",
-    durationMinutes: 18,
-    source: "Smashing Magazine",
-    savedBy: "Me",
-    status: "in_progress",
-    dateSaved: "2026-03-04",
-    notes: "Skim the navigation section again.",
-  },
-  {
-    id: "q4",
-    title: "Why habits beat motivation (and how to build them)",
-    url: "https://example.com/habits",
-    modality: "podcast",
-    durationMinutes: 33,
-    source: "The Knowledge Project",
-    savedBy: "Jordan",
-    status: "saved",
-    dateSaved: "2026-01-05",
-  },
-  {
-    id: "q5",
-    title: "A 4-minute reset for your neck and shoulders",
-    url: "https://example.com/mobility-reset",
-    modality: "video",
-    durationMinutes: 4,
-    source: "YouTube",
-    savedBy: "Me",
-    status: "saved",
-    dateSaved: "2026-03-30",
-    notes: "Do this on breaks.",
-  },
-  {
-    id: "q6",
-    title: "How to write better prompts (without overthinking)",
-    url: "https://example.com/better-prompts",
-    modality: "article",
-    durationMinutes: 7,
-    source: "Latent Space",
-    savedBy: "Ava",
-    status: "consumed",
-    dateSaved: "2026-01-14",
-    notes: "Good checklist at the end.",
-  },
-  {
-    id: "q7",
-    title: "The 10-minute walk that fixes your day",
-    url: "https://example.com/10-minute-walk",
-    modality: "podcast",
-    durationMinutes: 10,
-    source: "Hidden Brain",
-    savedBy: "Me",
-    status: "saved",
-    dateSaved: "2026-02-02",
-  },
-];
-
 export default function LibraryPage() {
   const [items, setItems] = useState<QueueItem[]>([]);
   const [customCategories, setCustomCategories] = useState<string[]>([]);
@@ -672,11 +588,7 @@ export default function LibraryPage() {
   }, [sessionToken, currentUserId]);
 
   useEffect(() => {
-    if (!supabase) {
-      setSessionToken(null);
-      setCurrentUserId(null);
-      return;
-    }
+    if (!supabase) return;
 
     const sb = supabase;
     let mounted = true;

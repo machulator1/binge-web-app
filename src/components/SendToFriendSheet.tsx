@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabaseBrowser";
 
 const MAX_MESSAGE_LENGTH = 180;
@@ -30,14 +30,17 @@ export function SendToFriendSheet({
   );
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
     if (!open) {
       setHandle("");
       setMessage("");
       setStatus("idle");
       setError(null);
     }
-  }, [open]);
+  }
 
   const canSend = open && !!payload;
 

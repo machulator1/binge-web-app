@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { copyToClipboard } from "@/lib/nativeShare";
 
 export type ShareSheetData = {
@@ -19,10 +19,12 @@ export function ShareSheet({
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
 
-  useEffect(() => {
+  if (open !== wasOpen) {
+    setWasOpen(open);
     if (!open) setCopied(false);
-  }, [open]);
+  }
 
   if (!open || !data) return null;
   const sheetData = data;

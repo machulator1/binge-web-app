@@ -1,21 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 
 type Props = {
   canonicalHost: string;
 };
 
 export function CanonicalHostNotice({ canonicalHost }: Props) {
-  const [host, setHost] = useState<string | null>(null);
-
-  useEffect(() => {
-    try {
-      setHost(window.location.host);
-    } catch {
-      setHost(null);
-    }
-  }, []);
+  const host = useSyncExternalStore(
+    () => () => {},
+    () => window.location.host,
+    () => null,
+  );
 
   const shouldShow = useMemo(() => {
     if (!host) return false;

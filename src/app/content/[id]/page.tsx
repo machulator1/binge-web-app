@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useMemo, useState, useSyncExternalStore } from "react";
 import { ShareSheet, type ShareSheetData } from "@/components/ShareSheet";
 import { tryNativeShare } from "@/lib/nativeShare";
 import { getSupabaseBrowserClient } from "@/lib/supabaseBrowser";
@@ -65,11 +65,11 @@ export default function ContentPage({ params }: { params: { id: string } }) {
   const unwrappedParams = use(params as unknown as Promise<{ id: string }>);
   const id = decodeURIComponent(unwrappedParams.id);
 
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
 
   const item = useMemo(() => {
     try {

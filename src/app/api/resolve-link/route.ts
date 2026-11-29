@@ -581,7 +581,14 @@ export async function POST(req: Request) {
 
     const resolved = await resolveLinkMetadata(input);
     return NextResponse.json<ResolvedLink>(resolved);
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "Invalid url") {
+      return NextResponse.json({ error: "Invalid url" }, { status: 400 });
+    }
+    if (message === "Fetch failed") {
+      return NextResponse.json({ error: "Could not fetch url" }, { status: 422 });
+    }
     return NextResponse.json({ error: "Unexpected error" }, { status: 500 });
   }
 }

@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { ShareSheet, type ShareSheetData } from "@/components/ShareSheet";
 import { tryNativeShare } from "@/lib/nativeShare";
@@ -41,25 +41,6 @@ const SAVED_MODALITY_LABEL: Record<SavedModality, string> = {
   music: "Music",
 };
 
-type SavedQueueItem = {
-  id: string;
-  title: string;
-  url: string;
-  modality: SavedModality;
-  thumbnailUrl: string;
-  durationMinutes: number;
-  source: string;
-  provider?: string;
-  canonicalUrl?: string;
-  savedBy: string;
-  status: "saved";
-  dateSaved: string;
-  savedAt?: string;
-  description?: string;
-  notes?: string;
-};
-
-const SAVED_ITEMS_STORAGE_KEY = "binge_saved_items_v1";
 const LAST_AUTH_EMAIL_STORAGE_KEY = "binge_last_auth_email_v1";
 
 type HomeRecommendation = {
@@ -82,18 +63,6 @@ type SendPayload = {
   summary?: string;
   thumbnailUrl?: string;
   source?: string;
-};
-
-type ResolvedLink = {
-  url: string;
-  title: string;
-  description?: string;
-  image?: string;
-  source?: string;
-  modality: SavedModality;
-  durationMinutes?: number;
-  provider?: string;
-  canonicalUrl?: string;
 };
 
 function normalizeSpokenUrl(value: string) {
@@ -139,7 +108,14 @@ export default function Home() {
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
-  const [authEmail, setAuthEmail] = useState("");
+  const [authEmail, setAuthEmail] = useState(() => {
+    try {
+      if (typeof window === "undefined") return "";
+      return (window.localStorage.getItem(LAST_AUTH_EMAIL_STORAGE_KEY) ?? "").trim();
+    } catch {
+      return "";
+    }
+  });
   const [authStatus, setAuthStatus] = useState<"idle" | "sending" | "sent" | "failed">("idle");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authCooldownUntilMs, setAuthCooldownUntilMs] = useState<number>(0);
@@ -148,7 +124,11 @@ export default function Home() {
   const [sendSheet, setSendSheet] = useState<SendPayload | null>(null);
 
   const [isListening, setIsListening] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(false);
+  const speechSupported = useSyncExternalStore(
+    () => () => {},
+    () => Boolean(window.SpeechRecognition ?? window.webkitSpeechRecognition),
+    () => false,
+  );
   const recognitionRef = useRef<SpeechRecognitionAlternative | null>(null);
 
   const {
@@ -207,12 +187,10 @@ export default function Home() {
         : undefined;
 
     if (!SpeechRecognitionCtor) {
-      setSpeechSupported(false);
       recognitionRef.current = null;
       return;
     }
 
-    setSpeechSupported(true);
     const recognition = new SpeechRecognitionCtor();
     recognition.continuous = false;
     recognition.interimResults = false;
@@ -253,10 +231,7 @@ export default function Home() {
   useEffect(() => {
     let mounted = true;
 
-    if (!supabase) {
-      setSessionEmail(null);
-      return;
-    }
+    if (!supabase) return;
 
     const sb = supabase;
 
@@ -285,19 +260,6 @@ export default function Home() {
       sub.subscription.unsubscribe();
     };
   }, [supabase]);
-
-  useEffect(() => {
-    if (!authOpen) return;
-    if (authEmail.trim()) return;
-
-    try {
-      const raw = window.localStorage.getItem(LAST_AUTH_EMAIL_STORAGE_KEY);
-      const saved = (raw ?? "").trim();
-      if (saved) setAuthEmail(saved);
-    } catch {
-      // Ignore
-    }
-  }, [authOpen, authEmail]);
 
   useEffect(() => {
     if (!authOpen) return;
@@ -524,7 +486,6 @@ export default function Home() {
   async function shareRecommendation() {
     if (!todaysRecommendation) return;
     const url = todaysRecommendation.url;
-    const text = `${todaysRecommendation.title}\n${url}`;
 
     const shared = await tryNativeShare({
       title: todaysRecommendation.title,
@@ -552,14 +513,6 @@ export default function Home() {
     }
 
     router.push(`/recommend?q=${encodeURIComponent(q)}`);
-  }
-
-  function goToTimeShortcut(minutes: number) {
-    router.push(`/recommend?q=${encodeURIComponent(`under ${minutes} minutes`)}`);
-  }
-
-  function goToPromptShortcut(value: string) {
-    router.push(`/recommend?q=${encodeURIComponent(value)}`);
   }
 
   function onPaste(e: React.ClipboardEvent<HTMLInputElement>) {
