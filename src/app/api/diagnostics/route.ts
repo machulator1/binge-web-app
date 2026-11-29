@@ -137,3 +137,58 @@ export async function GET(req: Request) {
 
   return NextResponse.json(out, { status: 200 });
 }
+
+type AdminBody = {
+  key?: string;
+  email?: string;
+  redirectTo?: string;
+};
+
+// Admin-only: generate a magic link without sending email (bypasses mailer
+// rate limits). Callers must present SUPABASE_SERVICE_ROLE_KEY.
+export async function POST(req: Request) {
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  let body: AdminBody;
+  try {
+    body = (await req.json()) as AdminBody;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  if (!serviceKey || body.key !== serviceKey) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const email = (body.email ?? "").trim();
+  if (!email) {
+    return NextResponse.json({ error: "Missing email" }, { status: 400 });
+  }
+
+  try {
+    const svc = getSupabaseServiceClient();
+    const { data, error } = await svc.auth.admin.generateLink({
+      type: "magiclink",
+      email,
+      options: {
+        redirectTo: (body.redirectTo ?? "").trim() || "https://binge-web-app.vercel.app/",
+      },
+    });
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    const actionLink = data?.properties?.action_link ?? null;
+    if (!actionLink) {
+      return NextResponse.json({ error: "No link generated" }, { status: 500 });
+    }
+
+    return NextResponse.json({ actionLink, email: data.user?.email ?? email });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "unknown" },
+      { status: 500 },
+    );
+  }
+}
