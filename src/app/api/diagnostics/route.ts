@@ -1,0 +1,108 @@
+import { NextResponse } from "next/server";
+import { getSupabaseServerClient, getSupabaseServiceClient } from "@/lib/supabaseServer";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function getBearerToken(req: Request) {
+  const h = req.headers.get("authorization") ?? "";
+  const m = h.match(/^Bearer\s+(.+)$/i);
+  return m?.[1]?.trim() ?? null;
+}
+
+export async function GET(req: Request) {
+  const env = {
+    supabaseUrl: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL),
+    anonKey: Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
+    serviceRoleKey: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+    youtubeApiKey: Boolean(process.env.YOUTUBE_API_KEY),
+    shortcutSaveTokens: Boolean(process.env.SHORTCUT_SAVE_TOKENS),
+  };
+
+  const out: Record<string, unknown> = { env };
+
+  // Server-side (service role) reachability + counts — no row data, counts only.
+  if (env.supabaseUrl && env.serviceRoleKey) {
+    try {
+      const svc = getSupabaseServiceClient();
+
+      const { count: savedItemsCount, error: savedItemsError } = await svc
+        .from("saved_items")
+        .select("id", { count: "exact", head: true });
+
+      const { count: profilesCount } = await svc
+        .from("profiles")
+        .select("id", { count: "exact", head: true });
+
+      const { count: sharesCount } = await svc
+        .from("shares")
+        .select("id", { count: "exact", head: true });
+
+      const { data: modalityRows } = await svc
+        .from("saved_items")
+        .select("modality")
+        .limit(500);
+
+      const modalities = Array.from(
+        new Set(
+          (modalityRows ?? [])
+            .map((r) => (r as { modality?: string | null }).modality)
+            .filter((v): v is string => Boolean(v)),
+        ),
+      );
+
+      out.server = {
+        reachable: !savedItemsError,
+        savedItemsTotal: savedItemsCount ?? null,
+        profilesTotal: profilesCount ?? null,
+        sharesTotal: sharesCount ?? null,
+        modalitiesSeen: modalities,
+        error: savedItemsError?.message ?? null,
+      };
+    } catch (error) {
+      out.server = {
+        reachable: false,
+        error: error instanceof Error ? error.message : "unknown",
+      };
+    }
+  } else {
+    out.server = {
+      reachable: false,
+      error: "supabaseUrl or serviceRoleKey missing",
+    };
+  }
+
+  // User-level check when a bearer token is provided.
+  const token = getBearerToken(req);
+  if (token && env.supabaseUrl && env.anonKey) {
+    try {
+      const supabase = getSupabaseServerClient(token);
+      const { data, error } = await supabase.auth.getUser();
+
+      if (error || !data.user) {
+        out.you = { signedIn: false };
+      } else {
+        const { count, error: itemsError } = await supabase
+          .from("saved_items")
+          .select("id", { count: "exact", head: true });
+
+        out.you = {
+          signedIn: true,
+          id: data.user.id,
+          email: data.user.email ?? null,
+          savedItems: itemsError ? null : (count ?? 0),
+          itemsError: itemsError?.message ?? null,
+        };
+      }
+    } catch (error) {
+      out.you = {
+        signedIn: false,
+        error: error instanceof Error ? error.message : "unknown",
+      };
+    }
+  } else {
+    out.you = { signedIn: false, note: "no bearer token provided" };
+  }
+
+  return NextResponse.json(out, { status: 200 });
+}
