@@ -21,6 +21,22 @@ export async function GET(req: Request) {
 
   const out: Record<string, unknown> = { env };
 
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (supabaseUrl) {
+    out.supabaseUrl = supabaseUrl;
+    try {
+      const healthRes = await fetch(`${supabaseUrl}/auth/v1/health`, {
+        cache: "no-store",
+      });
+      out.authHealth = { ok: healthRes.ok, status: healthRes.status };
+    } catch (error) {
+      out.authHealth = {
+        ok: false,
+        error: error instanceof Error ? error.message : "unknown",
+      };
+    }
+  }
+
   // Server-side (service role) reachability + counts — no row data, counts only.
   if (env.supabaseUrl && env.serviceRoleKey) {
     try {
@@ -51,12 +67,25 @@ export async function GET(req: Request) {
         ),
       );
 
+      const { data: usersData, error: usersError } =
+        await svc.auth.admin.listUsers({ perPage: 50 });
+      const users = usersError
+        ? []
+        : (usersData?.users ?? []).map((u) => ({
+            id: u.id,
+            email: u.email ?? null,
+            createdAt: u.created_at ?? null,
+            lastSignInAt: u.last_sign_in_at ?? null,
+          }));
+
       out.server = {
         reachable: !savedItemsError,
         savedItemsTotal: savedItemsCount ?? null,
         profilesTotal: profilesCount ?? null,
         sharesTotal: sharesCount ?? null,
         modalitiesSeen: modalities,
+        users,
+        usersError: usersError?.message ?? null,
         error: savedItemsError?.message ?? null,
       };
     } catch (error) {
