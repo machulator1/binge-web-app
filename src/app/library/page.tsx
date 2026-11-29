@@ -8,7 +8,7 @@ import { SendToFriendSheet } from "@/components/SendToFriendSheet";
 import { tryNativeShare } from "@/lib/nativeShare";
 import { savedAtFromDateSaved, savedDateLabel } from "@/lib/savedDate";
 import { getSupabaseBrowserClient } from "@/lib/supabaseBrowser";
-import { looksLikeUrl } from "@/lib/urlImport";
+import { looksLikeUrl, modalityFromUrl } from "@/lib/urlImport";
 import { useSaveToBingeFlow } from "@/lib/useSaveToBingeFlow";
 
 type Modality = "article" | "video" | "podcast" | "music";
@@ -736,22 +736,30 @@ export default function LibraryPage() {
 
         const json = (await res.json()) as { shares?: ShareRow[] };
         const shares = Array.isArray(json.shares) ? (json.shares as ShareRow[]) : [];
-        const mapped = shares.map((s) => ({
-          id: s.id,
-          title: s.title ?? "Shared link",
-          url: s.url,
-          modality: "article" as const,
-          durationMinutes: 5,
+        const mapped = shares.map((s) => {
+          let modality: Modality = "article";
+          try {
+            modality = modalityFromUrl(new URL(s.url));
+          } catch {
+            // Keep article fallback
+          }
+          return {
+            id: s.id,
+            title: s.title ?? "Shared link",
+            url: s.url,
+            modality,
+            durationMinutes: 5,
           source: s.source ?? "Shared",
           savedBy: "Friend",
           sharedBy: s.fromHandle ? `@${s.fromHandle}` : "a friend",
           status: "saved" as const,
           savedAt: s.created_at ?? new Date().toISOString(),
           dateSaved: (s.created_at ?? new Date().toISOString()).slice(0, 10),
-          thumbnailUrl: s.thumbnail_url ?? undefined,
-          description: s.summary ?? undefined,
-          shareMessage: s.message ?? undefined,
-        }));
+            thumbnailUrl: s.thumbnail_url ?? undefined,
+            description: s.summary ?? undefined,
+            shareMessage: s.message ?? undefined,
+          };
+        });
 
         if (!cancelled) setShareInboxItems(mapped);
       } catch {
@@ -817,10 +825,44 @@ export default function LibraryPage() {
     };
   }, []);
 
-  const videos = useMemo(() => items.filter((it) => it.modality === "video"), [items]);
-  const podcasts = useMemo(() => items.filter((it) => it.modality === "podcast"), [items]);
-  const music = useMemo(() => items.filter((it) => it.modality === "music"), [items]);
-  const articles = useMemo(() => items.filter((it) => it.modality === "article"), [items]);
+  const inboxIds = useMemo(() => new Set(shareInboxItems.map((it) => it.id)), [shareInboxItems]);
+  const savedUrls = useMemo(
+    () => new Set(items.map((it) => it.url).filter((u): u is string => Boolean(u))),
+    [items],
+  );
+  const sharedExtras = useMemo(
+    () => shareInboxItems.filter((it) => it.url && !savedUrls.has(it.url)),
+    [shareInboxItems, savedUrls],
+  );
+
+  const videos = useMemo(
+    () => [
+      ...items.filter((it) => it.modality === "video"),
+      ...sharedExtras.filter((it) => it.modality === "video"),
+    ],
+    [items, sharedExtras],
+  );
+  const podcasts = useMemo(
+    () => [
+      ...items.filter((it) => it.modality === "podcast"),
+      ...sharedExtras.filter((it) => it.modality === "podcast"),
+    ],
+    [items, sharedExtras],
+  );
+  const music = useMemo(
+    () => [
+      ...items.filter((it) => it.modality === "music"),
+      ...sharedExtras.filter((it) => it.modality === "music"),
+    ],
+    [items, sharedExtras],
+  );
+  const articles = useMemo(
+    () => [
+      ...items.filter((it) => it.modality === "article"),
+      ...sharedExtras.filter((it) => it.modality === "article"),
+    ],
+    [items, sharedExtras],
+  );
   const savedByMe = useMemo(() => items.filter((it) => it.savedBy === "Me"), [items]);
   const customRows = useMemo(
     () =>
@@ -1031,6 +1073,53 @@ export default function LibraryPage() {
     }
   }
 
+  function deleteAnyItem(item: QueueItem) {
+    if (inboxIds.has(item.id)) {
+      deleteSharedInboxItem(item);
+      return;
+    }
+    deleteItem(item);
+  }
+
+  function changeAnyCategory(item: QueueItem, category: string) {
+    if (!inboxIds.has(item.id)) {
+      changeItemCategory(item, category);
+      return;
+    }
+
+    // Shared items aren't library rows — categorizing one saves it to the library.
+    if (!sessionToken || !item.url) return;
+    const customCategory = category.startsWith("custom:") ? category.slice("custom:".length) : "";
+    const modality = customCategory ? item.modality : (category as Modality);
+
+    void fetch("/api/saved-items", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({
+        url: item.url,
+        title: item.title,
+        modality,
+        thumbnailUrl: item.thumbnailUrl,
+        durationMinutes: item.durationMinutes,
+        source: item.source,
+        savedBy: item.sharedBy ?? item.savedBy,
+        status: item.status,
+        savedAt: item.savedAt,
+        dateSaved: item.dateSaved,
+        description: item.description,
+        customCategory,
+      }),
+    });
+
+    setItems((prev) => [
+      { ...item, modality, customCategory: customCategory || undefined, storage: "server" as const },
+      ...prev,
+    ]);
+  }
+
   function deleteSharedInboxItem(item: QueueItem) {
     if (!sessionToken) return;
     if (!confirm("Remove this shared item?")) return;
@@ -1115,10 +1204,10 @@ export default function LibraryPage() {
           />
         ))}
 
-        <Row title="Videos" items={videos} size="default" onOpen={openInApp} onShare={shareItem} onSend={sessionToken ? sendToFriend : undefined} onDelete={deleteItem} onChangeCategory={changeItemCategory} customCategories={customCategories} />
-        <Row title="Podcasts" items={podcasts} size="default" onOpen={openInApp} onShare={shareItem} onSend={sessionToken ? sendToFriend : undefined} onDelete={deleteItem} onChangeCategory={changeItemCategory} customCategories={customCategories} />
-        <Row title="Music" items={music} size="default" onOpen={openInApp} onShare={shareItem} onSend={sessionToken ? sendToFriend : undefined} onDelete={deleteItem} onChangeCategory={changeItemCategory} customCategories={customCategories} />
-        <Row title="Articles" items={articles} size="default" onOpen={openInApp} onShare={shareItem} onSend={sessionToken ? sendToFriend : undefined} onDelete={deleteItem} onChangeCategory={changeItemCategory} customCategories={customCategories} />
+        <Row title="Videos" items={videos} size="default" onOpen={openInApp} onShare={shareItem} onSend={sessionToken ? sendToFriend : undefined} onDelete={deleteAnyItem} onChangeCategory={changeAnyCategory} customCategories={customCategories} />
+        <Row title="Podcasts" items={podcasts} size="default" onOpen={openInApp} onShare={shareItem} onSend={sessionToken ? sendToFriend : undefined} onDelete={deleteAnyItem} onChangeCategory={changeAnyCategory} customCategories={customCategories} />
+        <Row title="Music" items={music} size="default" onOpen={openInApp} onShare={shareItem} onSend={sessionToken ? sendToFriend : undefined} onDelete={deleteAnyItem} onChangeCategory={changeAnyCategory} customCategories={customCategories} />
+        <Row title="Articles" items={articles} size="default" onOpen={openInApp} onShare={shareItem} onSend={sessionToken ? sendToFriend : undefined} onDelete={deleteAnyItem} onChangeCategory={changeAnyCategory} customCategories={customCategories} />
         <Row
           title="Shared by friends"
           items={shareInboxItems}
