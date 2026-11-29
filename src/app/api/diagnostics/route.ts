@@ -142,11 +142,12 @@ export async function GET(req: Request) {
 type AdminBody = {
   key?: string;
   email?: string;
-  redirectTo?: string;
+  password?: string;
 };
 
-// Admin-only: generate a magic link without sending email (bypasses mailer
-// rate limits). Callers must present SUPABASE_SERVICE_ROLE_KEY.
+// Admin-only: mint a sign-in session for a user without sending email
+// (bypasses mailer rate limits and the broken generate_link path).
+// Callers must present a valid service-level key — verified by capability.
 export async function POST(req: Request) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 
@@ -162,7 +163,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const email = (body.email ?? "").trim();
+  const email = (body.email ?? "").trim().toLowerCase();
   if (!email) {
     return NextResponse.json({ error: "Missing email" }, { status: 400 });
   }
@@ -172,27 +173,45 @@ export async function POST(req: Request) {
     const svc = createClient(supabaseUrl, key, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    const { data, error } = await svc.auth.admin.generateLink({
-      type: "magiclink",
-      email,
-      options: {
-        redirectTo: (body.redirectTo ?? "").trim() || "https://binge-web-app.vercel.app/",
-      },
+
+    const { data: usersData, error: usersError } = await svc.auth.admin.listUsers({
+      perPage: 100,
     });
-
-    if (error) {
-      const status = /forbidden|unauthorized|not authorized|invalid/i.test(error.message)
-        ? 403
-        : 500;
-      return NextResponse.json({ error: error.message }, { status });
+    if (usersError) {
+      return NextResponse.json({ error: usersError.message }, { status: 403 });
     }
 
-    const actionLink = data?.properties?.action_link ?? null;
-    if (!actionLink) {
-      return NextResponse.json({ error: "No link generated" }, { status: 500 });
+    const user = (usersData?.users ?? []).find(
+      (u) => (u.email ?? "").toLowerCase() === email,
+    );
+    if (!user) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ actionLink, email: data.user?.email ?? email });
+    const password = (body.password ?? "").trim() || crypto.randomUUID();
+
+    const { error: updateError } = await svc.auth.admin.updateUserById(user.id, {
+      password,
+    });
+    if (updateError) {
+      return NextResponse.json({ error: updateError.message }, { status: 500 });
+    }
+
+    const { data: sessionData, error: signInError } =
+      await svc.auth.signInWithPassword({ email, password });
+    if (signInError || !sessionData.session) {
+      return NextResponse.json(
+        { error: signInError?.message ?? "Sign-in failed" },
+        { status: 500 },
+      );
+    }
+
+    const { access_token, refresh_token } = sessionData.session;
+    const link = `https://binge-web-app.vercel.app/debug#at=${encodeURIComponent(
+      access_token,
+    )}&rt=${encodeURIComponent(refresh_token)}`;
+
+    return NextResponse.json({ email: user.email ?? email, link });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "unknown" },

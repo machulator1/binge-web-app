@@ -41,6 +41,21 @@ export default function DebugPage() {
 
     async function load() {
       try {
+        // Import an admin-minted session from the URL hash, if present.
+        if (supabase && typeof window !== "undefined" && window.location.hash.length > 1) {
+          try {
+            const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+            const at = params.get("at");
+            const rt = params.get("rt");
+            if (at && rt) {
+              await supabase.auth.setSession({ access_token: at, refresh_token: rt });
+              window.history.replaceState(null, "", window.location.pathname);
+            }
+          } catch {
+            // Ignore malformed hash and continue
+          }
+        }
+
         const headers: Record<string, string> = {};
         if (supabase) {
           const { data: sessionData } = await supabase.auth.getSession();
