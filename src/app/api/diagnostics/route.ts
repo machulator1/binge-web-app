@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { getSupabaseServerClient, getSupabaseServiceClient } from "@/lib/supabaseServer";
 
@@ -147,7 +148,7 @@ type AdminBody = {
 // Admin-only: generate a magic link without sending email (bypasses mailer
 // rate limits). Callers must present SUPABASE_SERVICE_ROLE_KEY.
 export async function POST(req: Request) {
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 
   let body: AdminBody;
   try {
@@ -156,7 +157,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  if (!serviceKey || body.key !== serviceKey) {
+  const key = (body.key ?? "").trim();
+  if (!supabaseUrl || !key) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -166,7 +168,10 @@ export async function POST(req: Request) {
   }
 
   try {
-    const svc = getSupabaseServiceClient();
+    // Capability check: only a real service-level key can call admin endpoints.
+    const svc = createClient(supabaseUrl, key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
     const { data, error } = await svc.auth.admin.generateLink({
       type: "magiclink",
       email,
@@ -176,7 +181,10 @@ export async function POST(req: Request) {
     });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      const status = /forbidden|unauthorized|not authorized|invalid/i.test(error.message)
+        ? 403
+        : 500;
+      return NextResponse.json({ error: error.message }, { status });
     }
 
     const actionLink = data?.properties?.action_link ?? null;
